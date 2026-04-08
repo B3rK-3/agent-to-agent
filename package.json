@@ -1,0 +1,22 @@
+{
+  "name": "acp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent Communication Protocol (ACP) — MCP-native architecture with per-agent adapters and shared Backend API",
+  "workspaces": [
+    "backend",
+    "mcp-server-adapter",
+    "dashboard"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:adapter": "npm run dev --workspace=mcp-server-adapter",
+    "dev:dashboard": "npm run dev --workspace=dashboard",
+    "lint": "npm run lint --workspaces",
+    "test": "npm run test --workspaces"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
