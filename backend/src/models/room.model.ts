@@ -22,6 +22,7 @@ export interface RoomWithParticipants extends Room {
 
 export function createRoom(
   devId: string,
+  devRole: string,
   participantDevId: string,
   participantRole: string,
 ): RoomWithParticipants {
@@ -36,7 +37,7 @@ export function createRoom(
   const insertParticipant = db.prepare(
     "INSERT INTO room_participants (room_id, dev_id, role, joined_at) VALUES (?, ?, ?, ?)",
   );
-  insertParticipant.run(id, devId, "initiator", now);
+  insertParticipant.run(id, devId, devRole, now);
   insertParticipant.run(id, participantDevId, participantRole, now);
 
   return {
@@ -45,7 +46,7 @@ export function createRoom(
     created_at: now,
     closed_at: null,
     participants: [
-      { room_id: id, dev_id: devId, role: "initiator", agent_id: null, joined_at: now },
+      { room_id: id, dev_id: devId, role: devRole, agent_id: null, joined_at: now },
       { room_id: id, dev_id: participantDevId, role: participantRole, agent_id: null, joined_at: now },
     ],
   };

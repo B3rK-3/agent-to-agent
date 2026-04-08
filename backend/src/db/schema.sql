@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS agents (
   dev_id TEXT NOT NULL REFERENCES devs(id),
   role TEXT NOT NULL,
   name TEXT,
+  capabilities TEXT,
+  preferences TEXT,
   status TEXT DEFAULT 'offline',
   last_heartbeat TEXT,
   created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))

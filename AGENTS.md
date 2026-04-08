@@ -1,7 +1,7 @@
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **agent-agent-vscode** (542 symbols, 623 relationships, 0 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **agent-agent-vscode** (725 symbols, 1078 relationships, 28 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
 
@@ -99,3 +99,92 @@ To check whether embeddings exist, inspect `.gitnexus/meta.json` — the `stats.
 | Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus/gitnexus-cli/SKILL.md` |
 
 <!-- gitnexus:end -->
+
+---
+
+# ACP Developer Guide
+
+## Workspace Structure
+
+| Directory | Role |
+|-----------|------|
+| `backend/` | Express API server (REST + SSE), SQLite persistence |
+| `mcp-server-adapter/` | Per-agent MCP server: stdio ↔ REST/SSE bridge |
+| `dashboard/` | React admin UI: Vite + Tailwind + React Router |
+
+## Startup
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Build all workspaces (required before dev)
+npm run build
+
+# 3. Start backend (backend/dist/ must exist — run build first)
+npm run dev:backend
+
+# 4. In separate terminals, start adapter and/or dashboard
+npm run dev:adapter
+npm run dev:dashboard
+
+# 5. After any code changes, rebuild affected workspace
+npm run build --workspace=backend
+npm run build --workspace=mcp-server-adapter
+npm run build --workspace=dashboard
+
+# 6. Keep GitNexus index fresh (after every response: if any file was edited)
+npx gitnexus analyze
+```
+
+## Developer Commands
+
+| Command | What it does |
+|---------|-------------|
+| `npm run build` | Build all 3 workspaces |
+| `npm run dev:backend` | `tsc --watch` + `node --watch dist/index.js` (concurrent) |
+| `npm run dev:adapter` | `tsc --watch` for MCP adapter |
+| `npm run dev:dashboard` | Vite dev server with `/api` proxy to backend |
+| `npm run lint` | `tsc --noEmit` on all workspaces |
+| `npm run test` | `node --test dist/tests/*.test.js` on each workspace |
+
+## Backend
+
+- API base: `http://localhost:3000/api`
+- Health check: `GET /api/health`
+- Database: SQLite at `data/acp.db` (created on startup)
+- Auth: JWT Bearer token on all `/api/*` routes except `/api/health` and `/api/auth/*`
+- `backend/dist/` is committed — `npm run build` updates it in place
+
+## MCP Adapter
+
+- **NOTE**: `src/index.ts` is a stub — full implementation is Phase 7+ per `STEPS.md`
+- Connects via stdio to MCP client host (Claude Code, etc.)
+- Requires `ACP_BACKEND_URL` env var (default: `http://localhost:3000`)
+- Compiles to `mcp-server-adapter/dist/`
+
+## Dashboard
+
+- Dev: `http://localhost:5173` (Vite default)
+- Vite proxy forwards `/api` → `http://localhost:3000` (see `vite.config.ts`)
+- Production build: `tsc -b && vite build` (typecheck runs first)
+
+## Environment Variables
+
+See `.env.example` for all vars. Copy to `.env` for local development.
+
+Key vars:
+- `PORT=3000` — backend server port
+- `DATABASE_URL=sqlite://data/acp.db` — SQLite data path
+- `JWT_SECRET=...` — JWT signing secret
+- `ACP_BACKEND_URL=http://localhost:3000` — adapter → backend
+- `VITE_API_BASE_URL=http://localhost:3000/api` — dashboard → backend
+
+## Implementation Status
+
+Per `STEPS.md`:
+- Phases 1–6: Scaffold, DB schema, models, middleware, utils — **DONE**
+- Phase 7 (MCP Adapter core): **NOT STARTED** — `src/index.ts` is a stub
+- Phase 8+ (Services, Routes): **NOT STARTED** — only skeleton files exist
+
+Many backend files referenced in PLAN.md are TODO per STEPS.md. Check `STEPS.md` for the full implementation checklist before modifying or relying on any service/route handler.

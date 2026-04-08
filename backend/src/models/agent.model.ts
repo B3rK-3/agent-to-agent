@@ -6,6 +6,8 @@ export interface Agent {
   dev_id: string;
   role: string;
   name: string | null;
+  capabilities: string[];
+  preferences: Record<string, any>;
   status: string;
   last_heartbeat: string | null;
   created_at: string;
@@ -15,18 +17,24 @@ export function registerAgent(
   devId: string,
   role: string,
   name?: string,
+  capabilities?: string[],
+  preferences?: Record<string, any>,
 ): Agent {
   const db = getDb();
   const id = uuid();
   const now = new Date().toISOString();
+  const capsJson = JSON.stringify(capabilities || []);
+  const prefsJson = JSON.stringify(preferences || {});
   db.prepare(
-    "INSERT INTO agents (id, dev_id, role, name, status, created_at) VALUES (?, ?, ?, ?, 'offline', ?)",
-  ).run(id, devId, role, name ?? null, now);
+    "INSERT INTO agents (id, dev_id, role, name, capabilities, preferences, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'offline', ?)",
+  ).run(id, devId, role, name ?? null, capsJson, prefsJson, now);
   return {
     id,
     dev_id: devId,
     role,
     name: name ?? null,
+    capabilities: capabilities || [],
+    preferences: preferences || {},
     status: "offline",
     last_heartbeat: null,
     created_at: now,
@@ -35,16 +43,24 @@ export function registerAgent(
 
 export function findByDevId(devId: string): Agent | undefined {
   const db = getDb();
-  return db.prepare("SELECT * FROM agents WHERE dev_id = ?").get(devId) as
-    | Agent
-    | undefined;
+  const agent = db.prepare("SELECT * FROM agents WHERE dev_id = ?").get(devId) as any;
+  if (!agent) return undefined;
+  return {
+    ...agent,
+    capabilities: JSON.parse(agent.capabilities || "[]"),
+    preferences: JSON.parse(agent.preferences || "{}"),
+  };
 }
 
 export function findById(id: string): Agent | undefined {
   const db = getDb();
-  return db.prepare("SELECT * FROM agents WHERE id = ?").get(id) as
-    | Agent
-    | undefined;
+  const agent = db.prepare("SELECT * FROM agents WHERE id = ?").get(id) as any;
+  if (!agent) return undefined;
+  return {
+    ...agent,
+    capabilities: JSON.parse(agent.capabilities || "[]"),
+    preferences: JSON.parse(agent.preferences || "{}"),
+  };
 }
 
 export function updateStatus(id: string, status: string): void {
@@ -70,7 +86,20 @@ export function findActiveByDevRole(
   role: string,
 ): Agent | undefined {
   const db = getDb();
-  return db.prepare(
+  const agent = db.prepare(
     "SELECT * FROM agents WHERE dev_id = ? AND role = ? AND status != 'offline'",
-  ).get(devId, role) as Agent | undefined;
+  ).get(devId, role) as any;
+  if (!agent) return undefined;
+  return {
+    ...agent,
+    capabilities: JSON.parse(agent.capabilities || "[]"),
+    preferences: JSON.parse(agent.preferences || "{}"),
+  };
+}
+
+export function findByName(name: string): Agent | undefined {
+  const db = getDb();
+  return db.prepare("SELECT * FROM agents WHERE name = ?").get(name) as
+    | Agent
+    | undefined;
 }

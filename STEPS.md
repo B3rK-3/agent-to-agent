@@ -65,7 +65,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 ### Step 7 — Create data models
 - [x] Create `backend/src/models/dev.model.ts` — `createDev(pin, role)`, `findByPin(pin)`, `findById(id)`, `updateLastLogin(id)`
 - [x] Create `backend/src/models/agent.model.ts` — `registerAgent(devId, role, name, capabilities, preferences)`, `findByDevId(devId)`, `findById(id)`, `updateStatus(id, status)`, `updateHeartbeat(id)`, `deleteAgent(id)`, `findActiveByDevRole(devId, role)`
-- [x] Create `backend/src/models/room.model.ts` — `createRoom(devId, participantDevId, participantRole)`, `findById(id)`, `addParticipant(roomId, devId, agentId)`, `updateStatus(roomId, status)`, `closeRoom(roomId, reason)`, `listRoomsForDev(devId)`
+- [x] Create `backend/src/models/room.model.ts` — `createRoom(devId, devRole, participantDevId, participantRole)`, `findById(id)`, `addParticipant(roomId, devId, agentId)`, `updateStatus(roomId, status)`, `closeRoom(roomId, reason)`, `listRoomsForDev(devId)`
 - [x] Create `backend/src/models/message.model.ts` — `createMessage(...)`, `findByRoom(roomId, filters)`, `findByCorrelationId(corrId)`, `markDelivered(msgId)`, `markRead(msgId)`, `countByCorrelationId(corrId)`, `getUnreadForDev(devId)`
 - [x] Create `backend/src/models/escalation.model.ts` — `create(...)`, `findById(id)`, `findByDevId(devId, filters)`, `updateStatus(id, status)`, `addResolution(id, resolution)`, `findPendingForDev(devId)`
 - **PLAN ref:** §10.1, §4.3
@@ -92,15 +92,15 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 
 ### Step 10 — Create auth service
 - [ ] Create `backend/src/services/auth.service.ts`:
-  - `login(pin, role)` — bcrypt verify PIN against stored hash, check rate limit (5 attempts/15min, track by IP + dev context), generate JWT (24h), return `{ token, dev_id, agent_id, expires_at }`
+  - `login(pin, role, ip, agentName?)` — verify PIN, check rate limit (5 attempts/15min, track by IP/PIN context), use `agentModel.findActiveByDevRole` to ensure role is not already active, register agent, generate JWT (24h), return `{ token, dev_id, agent_id, role, expires_at }`
   - `refresh(token)` — verify existing JWT, issue new JWT
-  - `createDev(pin, role)` — bcrypt hash PIN, insert dev record, return `dev_id`
-  - Rate limit storage: in-memory Map with TTL cleanup, or Redis
+  - `createDev(pin)` — insert dev record with given PIN, return `dev_id`
+  - Rate limit storage: in-memory Map with TTL cleanup
 - **PLAN ref:** §3.1-3.2, §11.5
 
 ### Step 11 — Create room service
-- [ ] Create `backend/src/services/room.service.ts`:
-  - `createRoom(devId, participantDevId, participantRole)` — create room in `pending`, add both participants, return room
+- [x] Create `backend/src/services/room.service.ts`:
+  - `createRoom(devId, devRole, participantDevId, participantRole)` — create room in `pending`, add both participants, return room
   - `joinRoom(roomId, devId, agentId)` — second participant joins, status → `active`
   - `getRoom(roomId)` — room with participants (including presence from agents table)
   - `closeRoom(roomId, reason)` — status → `closed`, set `closed_at`
@@ -109,35 +109,35 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §5, §11.5
 
 ### Step 12 — Create message service
-- [ ] Create `backend/src/services/message.service.ts`:
-  - `sendMessage(toRole, fromDevId, type, content)` — resolve/create room by role pair, validate room `active`/`negotiating`, generate `correlation_id` if first message in thread, increment round (detect round number from correlation_id count), store message, update room → `negotiating`, return `{ message_id, room_id, correlation_id, round, status, timestamp }`
-  - `getMessages(filters)` — support `to_role` (role pair filter), `since` (timestamp), `unread_only` (boolean), `correlation_id`. Return messages + pagination info.
-  - `getMessage(messageId)` — single message
-  - `markRead(messageId, devId)` — set `read_at`, ensure dev is recipient
-  - `getUnreadForAgent(agentId)` — all undelivered messages for an agent
-  - Round enforcement: if `countByCorrelationId(corrId) > 3`, return `ROUND_LIMIT_EXCEEDED` error; auto-escalate if message submitted after limit
+- [x] Create `backend/src/services/message.service.ts`:
+  - `sendMessage(fromDevId, fromRole, toRole, type, content, correlationId?)` — resolve/create room by user relationship (`findTargetDevId`), validate room `active`/`pending`/`negotiating` (not closed), generate `correlation_id` if missing, increment round, check limit, store message, update room → `negotiating`, broadcast via SSE, return `{ message_id, room_id, correlation_id, round, status, timestamp }`
+  - `getMessages(devId, filters)` — support generic filters (`room_id`, `to_role`, `since`, `unread_only`, `correlation_id`). Return messages array from model.
+  - `getMessage(messageId, devId)` — single message retrieval, verifies dev's authority
+  - `markRead(messageId, devId)` — set `read_at`, ensure dev is the recipient
+  - `getUnreadForAgent(agentId)` — retrieves all unread messages for the given agent
+  - Round enforcement: throws if `round > config.DEFAULT_DEBATE_ROUNDS` and type is not ESCALATE or ACCEPT.
 - **PLAN ref:** §6, §7.2, §11.5
 
 ### Step 13 — Create presence service
-- [ ] Create `backend/src/services/presence.service.ts`:
-  - `heartbeat(agentId, status, round)` — update `last_heartbeat` and `status` in agents table
+- [x] Create `backend/src/services/presence.service.ts`:
+  - `heartbeat(agentId, status?, _round?)` — update `last_heartbeat` and `status` in agents table, returns `{ agent_id, status, server_time }`
   - `getPresence(roomId)` — query participants' `last_heartbeat`, compute state: `online` (<30s), `away` (30s-5min), `offline` (>5min)
   - `markOffline(agentId)` — set status to `offline`
-  - `isOnline(agentId)` — check if heartbeat within 30s
-  - Periodic cleanup job (runs every 10s): find agents with last_heartbeat > 30s ago → mark `offline`; > 5min → mark `offline`
+  - `isOnline(agentId)` — return boolean if heartbeat within 30s
+  - `startPresenceCleanup(intervalMs?)` and `stopPresenceCleanup()` — periodic interval traversing agents and marking them `offline` if last_heartbeat > 30s ago
 - **PLAN ref:** §13, §11.5
 
 ### Step 14 — Create escalation service
-- [ ] Create `backend/src/services/escalation.service.ts`:
-  - `createEscalation(roomId, triggeredByDevId, reason)` — get room's correlation_id, create escalation record, set room status → `escalated`, invoke summary bot async, return escalation
-  - `getEscalations(devId, filters)` — list escalations for dev (as target or triggerer), filter by `status`, `room_id`
+- [x] Create `backend/src/services/escalation.service.ts`:
+  - `createEscalation(roomId, triggeredByDevId, reason, priority?)` — get room's correlation_id and correct target using participants, create escalation record, set room status → `escalated`, invoke summary bot async via `summarizeEscalation` then `updateSummary`, return escalation
+  - `getEscalations(devId, filters?)` — list escalations for dev (as target or triggerer), filter by `status`, `room_id`
   - `getEscalation(id)` — full escalation with all messages from the room
-  - `resolveEscalation(id, resolvedBy, action, instruction, notes)` — record resolution, set status, update room (if `close_room` action → close room)
+  - `resolveEscalation(id, resolvedByDevId, action, instruction?, notes?)` — record resolution, set status to `resolved`, if `action === "close_room"` call `closeRoom` else `updateStatus("active")`, then return the updated escalation
   - Trigger conditions: `round_limit` (3 rounds done), `timeout` (5min no response), `manual`, `rejection_loop` (same proposal rejected 2x), `conflict` (incompatible requirements)
 - **PLAN ref:** §8, §11.5
 
 ### Step 15 — Create summary service
-- [ ] Create `backend/src/services/summary.service.ts`:
+- [x] Create `backend/src/services/summary.service.ts`:
   - `summarizeEscalation(roomId, correlationId, messages)` — build prompt per §15.2 template (frontend position, backend position, key disagreement, proposals exchanged, sentiment), call LLM API (OpenAI or configurable), parse structured summary per §15.3 schema
   - `buildSummaryPrompt(roomId, messages)` — format messages chronologically, extract role from each `from_role` field
   - Fallback: if LLM call fails, return `{ summary_text: "Summary unavailable", ... }` with null fields
@@ -145,13 +145,13 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §15, §8.3
 
 ### Step 16 — Create SSE manager
-- [ ] Create `backend/src/sse/sse.manager.ts`:
+- [x] Create `backend/src/sse/sse.manager.ts`:
   - `SSEConnectionManager` class — Map of `agentId → SSE response objects`
   - `register(agentId, res)` — add agent's SSE response to active connections
   - `unregister(agentId)` — remove on disconnect
   - `sendEvent(agentId, eventType, data)` — write SSE-formatted event (`data: {...}\n\n`) to the agent's connection
   - `broadcastToRoom(roomId, eventType, data)` — send event to all participants' SSE connections
-- [ ] Wire into message service: when new message stored, call `sseManager.broadcastToRoom(roomId, 'message', { message, room_id })`
+- [x] Wire into message service: when new message stored, call `sseManager.broadcastToRoom(roomId, 'message', { message, room_id })`
 - **PLAN ref:** §11.5, §2.3
 
 ---
@@ -159,14 +159,14 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 ## Phase 5: Backend — Routes
 
 ### Step 17 — Create auth routes
-- [ ] Create `backend/src/routes/auth.routes.ts`:
+- [x] Create `backend/src/routes/auth.routes.ts`:
   - `POST /auth/login` — `{ pin, role, agent_name?, capabilities?, preferences? }` → call `authService.login()` → return `{ token, dev_id, agent_id, role, expires_at }`
   - `POST /auth/refresh` — Header `Authorization: Bearer <token>` → call `authService.refresh()` → return new JWT
   - Apply rate limiting middleware (5 attempts / 15min per IP)
 - **PLAN ref:** §3, §11.5
 
 ### Step 18 — Create room routes
-- [ ] Create `backend/src/routes/rooms.routes.ts`:
+- [x] Create `backend/src/routes/rooms.routes.ts`:
   - `GET /rooms` — auth required → list rooms for current dev
   - `GET /rooms/:id` — auth required → room details + presence
   - `POST /rooms/:id/close` — auth required, `{ reason }` → close room
@@ -174,33 +174,33 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §5, §11.5
 
 ### Step 19 — Create message routes
-- [ ] Create `backend/src/routes/messages.routes.ts`:
+- [x] Create `backend/src/routes/messages.routes.ts`:
   - `POST /messages` — auth required, `{ to_role, type, content, correlation_id? }` → call messageService (auto-creates room by role pair) → return `{ message_id, room_id, correlation_id, round, status, timestamp }`
   - `GET /messages` — auth required, query params `to_role?`, `since?`, `unread_only?`, `correlation_id?` → return messages array + pagination
   - `GET /messages/:msgId` — auth required → single message
 - **PLAN ref:** §6, §11.5
 
 ### Step 20 — Create agent routes
-- [ ] Create `backend/src/routes/agents.routes.ts`:
+- [x] Create `backend/src/routes/agents.routes.ts`:
   - `POST /agents/:id/heartbeat` — auth required, `{ status?, round? }` → call presenceService → return `{ agent_id, status, server_time }`
   - `DELETE /agents/:id` — auth required → deregister agent (mark offline)
 - **PLAN ref:** §13, §11.5
 
 ### Step 21 — Create escalation routes
-- [ ] Create `backend/src/routes/escalations.routes.ts`:
+- [x] Create `backend/src/routes/escalations.routes.ts`:
   - `GET /escalations` — auth required, query params `status`, `room_id` → return escalations list
   - `GET /escalations/:id` — auth required → full escalation details + related messages
   - `POST /escalations/:id/resolve` — auth required, `{ action, instruction?, notes? }` → call escalationService → return updated escalation
 - **PLAN ref:** §8, §11.5
 
 ### Step 22 — Create events (SSE) route
-- [ ] Create `backend/src/routes/events.routes.ts`:
+- [x] Create `backend/src/routes/events.routes.ts`:
   - `GET /agents/:id/events` — auth required, upgrades to SSE stream. Validates `agent_id` matches token. Registers connection in SSEConnectionManager. Streams events until client disconnects.
   - Event types emitted: `message` ({ from_role, to_role, message }), `room_updated` ({ room_id, status }), `escalation` ({ escalation_id, room_id })
 - **PLAN ref:** §11.5, §2.3
 
 ### Step 23 — Create dashboard routes
-- [ ] Create `backend/src/routes/dashboard.routes.ts`:
+- [x] Create `backend/src/routes/dashboard.routes.ts`:
   - `GET /dashboard` — auth required → `{ agent_status, active_rooms, pending_escalations, total_messages_today }`
   - `GET /dashboard/history` — auth required, query params `q`, `room_id`, `from`, `to`, `limit`, `offset` → paginated message history search
 - **PLAN ref:** §9.3, §11.5
@@ -229,16 +229,15 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §3.1-3.2, Appendix A
 
 ### Step 26 — Create backend room tests
-- [ ] Create `backend/tests/rooms.test.ts`:
-  - Test create room → 201, status `pending`, two participants
-  - Test join room (second dev) → status `active`
+- [x] Create `backend/tests/rooms.test.ts`:
+  - Test create room → 201, status `negotiating` (auto-created via message send), two participants
   - Test get room with presence → participants include online status
   - Test close room → status `closed`
   - Test create room with same-role active agent → 409
 - **PLAN ref:** §5
 
 ### Step 27 — Create backend message tests
-- [ ] Create `backend/tests/messages.test.ts`:
+- [x] Create `backend/tests/messages.test.ts`:
   - Test send ASK → message created, round 1, correlation_id assigned
   - Test send COUNTER (round 2) → round incremented
   - Test send ACCEPT → negotiation can conclude
@@ -254,7 +253,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 ## Phase 7: MCP Server Adapter — Core
 
 ### Step 28 — Create MCP server skeleton (StdioServerTransport)
-- [ ] Create `mcp-server-adapter/src/server.ts`:
+- [x] Create `mcp-server-adapter/src/server.ts`:
   - `createMCPServer(backendUrl: string)` → returns `Server` instance from `@modelcontextprotocol/sdk`
   - Advertise capabilities: `{ tools: {}, resources: { subscribe: true }, tasks: { list: {}, cancel: {}, requests: { tools: { call: {} } } } }` — this is critical: it declares `acp_wait` can be task-augmented
   - Implement `server.setRequestHandler(ListToolsRequestSchema, ...)` — return all ACP tool definitions (acp_login, acp_list_rooms, acp_send, acp_wait, acp_get_messages, acp_heartbeat, acp_escalate, acp_list_escalations, acp_get_escalation, acp_resolve_escalation, acp_close_room, acp_get_dashboard)
@@ -286,7 +285,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §12.3, §11.5
 
 ### Step 30 — Create token store
-- [ ] Create `mcp-server-adapter/src/auth/token.store.ts`:
+- [x] Create `mcp-server-adapter/src/auth/token.store.ts`:
   - Store: `{ token, expiresAt, agentId, devId }`
   - `setToken(token, expiresAt, agentId, devId)` — called after successful `acp_login`
   - `getToken()` — return current token
@@ -300,7 +299,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 ## Phase 8: MCP Server Adapter — Task Manager
 
 ### Step 31 — Create task store
-- [ ] Create `mcp-server-adapter/src/tasks/task.store.ts`:
+- [x] Create `mcp-server-adapter/src/tasks/task.store.ts`:
   - `TaskState` interface: `{ id, status: 'working'|'completed'|'failed'|'cancelled', targetRole: string | null, type: 'send'|'wait', result?, createdAt, ttl }`
   - `TaskStore` class: Map of `taskId → TaskState`
   - `create(taskId, targetRole, type, ttl)` → set status `working`
@@ -313,7 +312,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §12.2, §12.4
 
 ### Step 32 — Create wait manager (acp_wait and acp_send task orchestration)
-- [ ] Create `mcp-server-adapter/src/tasks/wait.manager.ts`:
+- [x] Create `mcp-server-adapter/src/tasks/wait.manager.ts`:
   - `WaitManager` class — orchestrates `acp_send(expect_response=true)` and `acp_wait` task lifecycle
   - `startWait(taskId: string, targetRole: string | null, type: 'send'|'wait', timeoutSeconds: number)`:
     - Register task in task store as `working` with `targetRole`

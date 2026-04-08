@@ -1,4 +1,4 @@
-import jwt from "jsonwebtoken";
+import jwt, { type SignOptions } from "jsonwebtoken";
 import { config } from "../config/server.js";
 
 export interface TokenPayload {
@@ -9,9 +9,9 @@ export interface TokenPayload {
 export function generateToken(
   devId: string,
   role: string,
-  expiresIn: string = "24h",
+  expiresIn: SignOptions["expiresIn"] = "24h",
 ): string {
-  return jwt.sign({ devId, role }, config.JWT_SECRET, { expiresIn: expiresIn as "24h" });
+  return jwt.sign({ devId, role }, config.JWT_SECRET, { expiresIn });
 }
 
 export function verifyToken(token: string): TokenPayload {

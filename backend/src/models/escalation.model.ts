@@ -96,6 +96,11 @@ export function addResolution(
   ).run(JSON.stringify(resolution), now, id);
 }
 
+export function updateSummary(id: string, summary: string): void {
+  const db = getDb();
+  db.prepare("UPDATE escalations SET summary = ? WHERE id = ?").run(summary, id);
+}
+
 export function findPendingForDev(devId: string): Escalation[] {
   const db = getDb();
   return db.prepare(
