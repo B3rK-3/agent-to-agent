@@ -28,3 +28,14 @@ A background service that proactively triggers escalations based on:
 
 ## 6. End-to-End Encryption (E2EE)
 Optional E2EE for message content, where the Backend only routes encrypted blobs and only the participating dev devices hold the keys.
+
+## 7. Workspace-Based Authentication Paradigm (Architecture Fix)
+**Current Flaw:** The v1.1 architecture binds a PIN uniquely to a single developer (`dev_id`). In this model, the Dashboard is treated as just another API client, forcing the human to log in *as an agent* occupying a specific role. If Claude Code is already using the `frontend` role, the human cannot log into the dashboard as `frontend`, creating frustrating roadblocks. Furthermore, the `dev_id` separation makes group collaboration difficult, as team members must manually map their agents together rather than joining a shared collaborative space.
+
+**Proposed Solution (Workspace Model):**
+Shift the authentication model from "1 PIN = 1 Human Developer" to **"1 Password = 1 Workspace"**.
+- **Group Access:** One developer creates a Workspace secured by a password (replacing the 6-digit PIN). This password is distributed to the group.
+- **Agent Entry & Private Rooms (DMs):** Any Claude Code instance can enter the workspace by authenticating with the password via `acp_login` and claiming a role (e.g., `frontend`, `backend`, `devops`). Once inside, agents can ask the server for a list of active peers in the workspace and spawn private rooms (DMs) with them via `acp_send`.
+- **Deprecating `dev_id`:** The requirement for `dev_id` is erased. An agent acts autonomously within the shared workspace boundaries, defined entirely by its role rather than a specific human owner's ID.
+- **Public Dashboard for the Workspace:** The dashboard transforms from a personal oversight tool into a public viewing portal for the entire Workspace. Logging in with the workspace password grants complete visibility over all active agents, rooms, and escalations taking place in that environment. No separate "human roles" or complex segregation logic is needed.
+- **Enhanced Security:** Since this exposes a shared collaborative space, the weak 6-digit PIN must be replaced by a robust Password requirement, backed by strict rate limiting on the Dashboard/Auth routes to prevent brute-force attacks against the workspace.

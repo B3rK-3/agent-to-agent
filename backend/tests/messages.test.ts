@@ -7,7 +7,6 @@ import * as messageService from "../src/services/message.service.js";
 import { setSSEManager } from "../src/services/message.service.js";
 import * as escalationService from "../src/services/escalation.service.js";
 import { SSEConnectionManager } from "../src/sse/sse.manager.js";
-import { AppError } from "../src/middleware/error.middleware.js";
 
 function createTestDev(pin: string, role: string) {
   const dev = devModel.createDev(pin);
@@ -162,7 +161,7 @@ describe("Message Service", () => {
     assert.equal(escalations[0].status, "pending");
   });
 
-  it("should reject message exceeding round limit with ROUND_LIMIT_EXCEEDED", () => {
+  it("should auto-escalate room when round limit is exceeded", () => {
     const first = messageService.sendMessage(
       frontend.dev.id,
       "frontend",
@@ -191,22 +190,25 @@ describe("Message Service", () => {
       corrId,
     );
 
-    assert.throws(
-      () =>
-        messageService.sendMessage(
-          backend.dev.id,
-          "backend",
-          "frontend",
-          "COUNTER",
-          { text: "Round 4 — should fail" },
-          corrId,
-        ),
-      (err: unknown) => {
-        assert.ok(err instanceof AppError);
-        assert.equal(err.code, "ROUND_LIMIT_EXCEEDED");
-        return true;
-      },
+    const result = messageService.sendMessage(
+      backend.dev.id,
+      "backend",
+      "frontend",
+      "COUNTER",
+      { text: "Round 4 — should auto-escalate" },
+      corrId,
     );
+
+    assert.equal(result.round, 4);
+
+    const escalations = escalationService.getEscalations(backend.dev.id);
+    assert.equal(escalations.length, 1);
+    assert.equal(escalations[0].room_id, first.room_id);
+    assert.equal(escalations[0].status, "pending");
+    assert.equal(escalations[0].reason, "round_limit");
+
+    const room = getDb().prepare("SELECT status FROM rooms WHERE id = ?").get(first.room_id) as { status: string };
+    assert.equal(room.status, "escalated");
   });
 
   it("should get unread messages filtered correctly", () => {

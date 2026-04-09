@@ -753,7 +753,7 @@ Agents can request/demand these actions:
 ### 8.2 Escalation Message Flow
 
 ```
-1. Agent sends ESCALATE message to server
+1. Agent sends ESCALATE message to server (or Server automatically detects timeout/round trigger)
 2. Server:
    a. Marks room as "escalated"
    b. Invokes Summary Bot to generate summary
@@ -2166,7 +2166,7 @@ ACP_BACKEND_URL=http://localhost:3000
 | `ROOM_NOT_ACTIVE` | 400 | Room is not active (pending/closed) |
 | `MESSAGE_NOT_FOUND` | 404 | Message ID does not exist |
 | `AGENT_OFFLINE` | 400 | Target agent is offline |
-| `ROUND_LIMIT_EXCEEDED` | 400 | Cannot send message, round limit reached |
+| `ROUND_LIMIT_EXCEEDED` | (Removed) | Backend auto-escalates instead of throwing error |
 | `ESCALATION_PENDING` | 400 | Room already has pending escalation |
 | `VALIDATION_ERROR` | 400 | Request body validation failed |
 

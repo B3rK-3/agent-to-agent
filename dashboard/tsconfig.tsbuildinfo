@@ -1,1 +1,1 @@
-{"root":["./src/App.tsx","./src/main.tsx"],"errors":true,"version":"5.9.3"}
+{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/vite-env.d.ts","./src/components/EscalationCard.tsx","./src/components/MessageThread.tsx","./src/components/OverrideForm.tsx","./src/pages/Escalations.tsx","./src/pages/Login.tsx","./src/pages/Rooms.tsx"],"version":"5.9.3"}

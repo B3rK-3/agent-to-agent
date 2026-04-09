@@ -115,7 +115,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
   - `getMessage(messageId, devId)` — single message retrieval, verifies dev's authority
   - `markRead(messageId, devId)` — set `read_at`, ensure dev is the recipient
   - `getUnreadForAgent(agentId)` — retrieves all unread messages for the given agent
-  - Round enforcement: throws if `round > config.DEFAULT_DEBATE_ROUNDS` and type is not ESCALATE or ACCEPT.
+  - Round enforcement: automatically generates an escalation if round > config.DEFAULT_DEBATE_ROUNDS.
 - **PLAN ref:** §6, §7.2, §11.5
 
 ### Step 13 — Create presence service
@@ -242,7 +242,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
   - Test send COUNTER (round 2) → round incremented
   - Test send ACCEPT → negotiation can conclude
   - Test send ESCALATE → escalation record created
-  - Test round limit exceeded (4th message) → 400 `ROUND_LIMIT_EXCEEDED`
+  - Test round limit exceeded (4th message) → auto-escalates room to human
   - Test get unread messages → filtered correctly
   - Test mark as read → read_at timestamp set
   - Test SSE event emitted on new message → verify SSE manager called
@@ -348,7 +348,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 ## Phase 9: MCP Server Adapter — Tools & Handlers
 
 ### Step 34 — Create tools handler (dispatch)
-- [ ] Create `mcp-server-adapter/src/handlers/tools.handler.ts`:
+- [x] Create `mcp-server-adapter/src/handlers/tools.handler.ts`:
   - `handleToolCall(name, arguments, taskToken?)` — switch on tool name, call appropriate method
   - For each tool, map arguments → API call → format response
   - Special handling for `acp_send`: if `taskToken` present (task-augmented call with `expect_response: true`), call `waitManager.startWait(taskId, targetRole, 'send', timeoutSeconds)` and return task metadata
@@ -357,14 +357,14 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §11.2 tools, §12.4
 
 ### Step 35 — Create resources handler
-- [ ] Create `mcp-server-adapter/src/handlers/resources.handler.ts`:
+- [x] Create `mcp-server-adapter/src/handlers/resources.handler.ts`:
   - `handleListResources()` → return all ACP resource URIs with descriptions
   - `handleReadResource(uri)` → parse URI (e.g. `rooms://list`, `escalations://abc123`), call appropriate API method, return resource contents
   - `handleSubscribe(uri)` → subscribe to resource change notifications from Backend via SSE (`escalations://list` subscribes to new escalation events)
 - **PLAN ref:** §11.3
 
 ### Step 36 — Create tasks handler
-- [ ] Create `mcp-server-adapter/src/handlers/tasks.handler.ts`:
+- [x] Create `mcp-server-adapter/src/handlers/tasks.handler.ts`:
   - `handleListTasks()` → return all tasks from task store
   - `handleGetTask(taskId)` → return task state
   - `handleCancelTask(taskId)` → call `waitManager.cancelWait(taskId)`
@@ -376,7 +376,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 ## Phase 10: MCP Server Adapter — System Prompt & Docs
 
 ### Step 37 — Create CLAUDE.md for autonomous agent
-- [ ] Create `mcp-server-adapter/CLAUDE.md` (or `SYSTEM_PROMPT.md`):
+- [x] Create `mcp-server-adapter/CLAUDE.md` (or `SYSTEM_PROMPT.md`):
   - Instructions for Claude Code explaining ACP and how to use the tools
   - Autonomous loop: call `acp_wait()` to wait for incoming messages; when ready to send, call `acp_send(to='role', type, content)` with `expect_response=true` to wait for a reply, or `expect_response=false` to send without waiting
   - Message format: always use `type` (TELL/ASK/ACCEPT/REJECT/COUNTER/ESCALATE/ACK) and `content: { text, action?, payload?, reason? }`
@@ -419,14 +419,14 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §9, §11.5
 
 ### Step 40 — Create Login page
-- [ ] Create `dashboard/src/pages/Login.tsx`:
+- [x] Create `dashboard/src/pages/Login.tsx`:
   - PIN input (6-digit numeric), Role select, Agent name input
   - Submit → `api.login()` → store token → redirect to `/rooms`
   - Error display: invalid PIN, lockout, role already active
 - **PLAN ref:** §3.1, §3.3
 
 ### Step 41 — Create Rooms page
-- [ ] Create `dashboard/src/pages/Rooms.tsx`:
+- [x] Create `dashboard/src/pages/Rooms.tsx`:
   - List rooms with status badges, participant info, presence indicators
   - Create new room form: target dev_id + role
   - Click room → expand MessageThread component
@@ -434,7 +434,7 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §5, §9.1
 
 ### Step 42 — Create MessageThread component
-- [ ] Create `dashboard/src/components/MessageThread.tsx`:
+- [x] Create `dashboard/src/components/MessageThread.tsx`:
   - Chronological messages with type badges (TELL/ASK/ACCEPT/REJECT/COUNTER/ESCALATE)
   - Round number displayed per message
   - From/to role badges
@@ -442,19 +442,19 @@ Detailed implementation steps for the Agent Communication Protocol (ACP) per PLA
 - **PLAN ref:** §6, §9.1
 
 ### Step 43 — Create Escalations page
-- [ ] Create `dashboard/src/pages/Escalations.tsx`:
+- [x] Create `dashboard/src/pages/Escalations.tsx`:
   - List pending escalations with priority + reason badges
   - Click escalation → show EscalationCard with summary, positions, disagreement
   - Resolution action buttons: Override, Dismiss, Send Message, Close Room
 - **PLAN ref:** §8, §9.1
 
 ### Step 44 — Create EscalationCard and OverrideForm components
-- [ ] Create `dashboard/src/components/EscalationCard.tsx` — summary text, frontend/backend positions, key disagreement, proposals exchanged count, sentiment indicator
-- [ ] Create `dashboard/src/components/OverrideForm.tsx` — action select, instruction textarea, notes textarea, submit → `api.resolveEscalation()`
+- [x] Create `dashboard/src/components/EscalationCard.tsx` — summary text, frontend/backend positions, key disagreement, proposals exchanged count, sentiment indicator
+- [x] Create `dashboard/src/components/OverrideForm.tsx` — action select, instruction textarea, notes textarea, submit → `api.resolveEscalation()`
 - **PLAN ref:** §8.3-8.4, §9.4
 
 ### Step 45 — Create History page
-- [ ] Create `dashboard/src/pages/History.tsx`:
+- [x] Create `dashboard/src/pages/History.tsx`:
   - Search bar + date range filters
   - Paginated results list
   - Click result → full MessageThread view

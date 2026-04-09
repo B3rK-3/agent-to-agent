@@ -72,10 +72,19 @@ export function sendMessage(
   const round = existingCount + 1;
 
   if (round > config.DEFAULT_DEBATE_ROUNDS && type !== "ESCALATE" && type !== "ACCEPT") {
-    throw new AppError(
-      "ROUND_LIMIT_EXCEEDED",
-      `Round limit of ${config.DEFAULT_DEBATE_ROUNDS} exceeded. Must ACCEPT, REJECT, or ESCALATE.`,
-    );
+    logger.warn("Round limit exceeded, auto-escalating", "AUTO_ESCALATE", {
+      room_id: room.id,
+      correlation_id: resolvedCorrelationId,
+      round,
+    });
+    try {
+      escalationService.createEscalation(room.id, fromDevId, "round_limit", "high");
+    } catch (escalationErr) {
+      logger.warn("Auto-escalation failed", "AUTO_ESCALATE_FAILED", {
+        room_id: room.id,
+        error: String(escalationErr),
+      });
+    }
   }
 
   const participants = room.participants;

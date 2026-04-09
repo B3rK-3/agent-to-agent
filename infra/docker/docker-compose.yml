@@ -1,0 +1,45 @@
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: infra/docker/backend.Dockerfile
+    container_name: acp-backend
+    ports:
+      - "3000:3000"
+    volumes:
+      - acp-data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=sqlite://data/acp.db
+      - JWT_SECRET=${JWT_SECRET:-change-me-in-production}
+    networks:
+      - acp-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  dashboard:
+    build:
+      context: ../..
+      dockerfile: infra/docker/dashboard.Dockerfile
+    container_name: acp-dashboard
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - acp-network
+    restart: unless-stopped
+
+networks:
+  acp-network:
+    driver: bridge
+
+volumes:
+  acp-data:
+    name: acp-data
